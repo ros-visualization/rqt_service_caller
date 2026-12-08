@@ -32,8 +32,10 @@ Follow :doc:`tutorials` to spawn, draw and clear with turtlesim step by step.
 2. Choosing a service
 ---------------------
 
-The ``Service`` list has the services that run when the list is read: at startup, and when the refresh button, at its left, is pressed.
-See :ref:`Known issues`: at startup, it usually only has the services of ``rqt_service_caller`` itself.
+The ``Service`` list has the services that run when the list is read.
+For the first 5 seconds, it is read again on its own, while the services are discovered.
+After that, press the refresh button, at its left, to read it again.
+The refresh keeps the chosen service, and its expressions, if the service still runs.
 
 To find a service quickly, open the list and type the beginning of its name, like ``/spawn``: the list jumps to the first service that starts with it.
 The list also has the services that ROS 2 uses internally, like the ``_action`` services of actions and the parameter services of each node.
@@ -86,11 +88,8 @@ This layout, and the chosen service, are saved when ``rqt_service_caller`` close
 5. Known issues
 ---------------
 
-* At startup, the ``Service`` list is read before the other nodes are discovered: it only has the services of ``rqt_service_caller`` itself.
-  Press the refresh button. For the same reason, the service chosen in the last session is not chosen again.
 * ``Call`` waits for the response without a timeout, and the window freezes while it waits.
   If the server never answers, because it doesn't spin, or because it crashed while handling the request, the window stays frozen: stop ``rqt_service_caller``.
-* The refresh button chooses the first service of the list again, and the edited expressions are lost.
 * Strings are evaluated as Python: ``pi`` becomes ``"3.141592653589793"``. Quote them.
 * Warnings and errors, like a service that is gone or an expression that can't be evaluated, are only printed in the terminal.
 * The first column of ``Request`` is named ``Topic``: it is the name of the field.
