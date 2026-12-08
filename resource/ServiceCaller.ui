@@ -109,7 +109,7 @@
          </property>
          <column>
           <property name="text">
-           <string>Topic</string>
+           <string>Field</string>
           </property>
          </column>
          <column>

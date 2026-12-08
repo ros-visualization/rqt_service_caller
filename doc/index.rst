@@ -44,7 +44,7 @@ Nested messages are shown as children of their field.
 3. Filling in the request
 -------------------------
 
-Double-click the ``Expression`` cell of a field to edit it, and press ``Enter``.
+Double-click the ``Expression`` cell of a field to edit it, and press ``Enter``. The other cells can't be edited.
 At first, the cells show the default values of the fields: only the cells that were edited are used, the other fields keep their default values.
 Clear a cell to go back to the default value.
 
@@ -53,9 +53,8 @@ An expression is Python, evaluated at each ``Call``:
 * numbers: ``2.0``, ``-1``, ``0x10``;
 * functions and constants of ``math``, ``random`` and ``time``, without the module name: ``pi/2``, ``sin(0.5)``, ``random()*10``, ``time()``.
   ``random()*10`` gives a new value at each call;
-* strings: ``"turtle2"``. Quote them: a text that is valid Python is evaluated.
-  ``pi`` in a string field sends ``"3.141592653589793"``, and ``turtle2`` works only because it is not a Python name that exists.
-  Text that is not valid Python, like ``my turtle``, is sent as it is;
+* strings: the text, as it is, like ``turtle2`` or ``my turtle``. It is not evaluated: ``pi`` sends ``"pi"``.
+  A quoted Python string, like ``"turtle2"``, sends the text between the quotes;
 * arrays: ``[1, 2, 3]``, ``["a", "b"]``;
 * messages, with their full Python name, like ``rcl_interfaces.msg.Parameter(name='background_r')``.
   Arrays of messages, like ``sequence<rcl_interfaces/Parameter>``, have no rows for their elements: they can only be filled this way, as a whole:
@@ -91,8 +90,4 @@ This layout, and the chosen service, are saved when ``rqt_service_caller`` close
 * ``Call`` waits for the response without a timeout, and the window freezes while it waits.
   If the server never answers, because it doesn't spin, or because it crashed while handling the request, the window stays frozen: stop ``rqt_service_caller``.
 * The refresh button chooses the first service of the list again, and the edited expressions are lost.
-* Strings are evaluated as Python: ``pi`` becomes ``"3.141592653589793"``. Quote them.
 * Warnings and errors, like a service that is gone or an expression that can't be evaluated, are only printed in the terminal.
-* The first column of ``Request`` is named ``Topic``: it is the name of the field.
-  The ``Topic`` and ``Type`` cells can be edited too, but this has no effect.
-* Filling an array field, like ``sequence<string>``, works, but prints ``Malformed message_type: sequence<string>`` in the terminal.

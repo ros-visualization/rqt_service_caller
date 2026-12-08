@@ -34,7 +34,7 @@ Double-click the ``Expression`` cell of each field, type its value, and press ``
 * ``x``: ``2.0``
 * ``y``: ``8.0``
 * ``theta``: ``pi/2``, a Python expression: the turtle looks up
-* ``name``: ``"turtle2"``, with the quotes: it is a string
+* ``name``: ``"turtle2"``. For a string, the quotes are optional
 
 Press ``Call``. The response has the name of the new turtle:
 
