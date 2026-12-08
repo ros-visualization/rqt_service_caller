@@ -37,11 +37,10 @@ import time
 from ament_index_python.resources import get_resource
 
 from python_qt_binding import loadUi
-from python_qt_binding.QtCore import Qt, qWarning, Slot
+from python_qt_binding.QtCore import Qt, QTimer, qWarning, Signal, Slot
 from python_qt_binding.QtGui import QIcon
 from python_qt_binding.QtWidgets import QMenu, QTreeWidgetItem, QWidget
 
-import rclpy
 
 from rqt_py_common.extended_combo_box import ExtendedComboBox
 from rqt_py_common.message_helpers import get_message_class, get_service_class, SRV_MODE
@@ -50,6 +49,12 @@ from rqt_py_common.topic_helpers import get_type_class, is_primitive_type
 
 class ServiceCallerWidget(QWidget):
     column_names = ['service', 'type', 'expression']
+
+    # Seconds to wait for a response
+    _CALL_TIMEOUT_S = 10.0
+
+    # Emitted from the executor thread when the response arrives
+    _response_received = Signal()
 
     def __init__(self, node):
         super().__init__()
@@ -81,6 +86,15 @@ class ServiceCallerWidget(QWidget):
         self.on_refresh_services_button_clicked()
 
         self.request_tree_widget.itemChanged.connect(self.request_tree_widget_itemChanged)
+
+        # The call that waits for its response
+        self._client = None
+        self._future = None
+        self._messages = []
+        self._response_received.connect(self._on_response_received)
+        self._call_timer = QTimer(self)
+        self._call_timer.setSingleShot(True)
+        self._call_timer.timeout.connect(self._on_call_timeout)
 
     def save_settings(self, plugin_settings, instance_settings):
         instance_settings.set_value('current_service_name', self._service_info['service_name'])
@@ -279,8 +293,7 @@ class ServiceCallerWidget(QWidget):
                     try:
                         setattr(message, slot_name, value)
                     except AssertionError as e:
-                        qWarning(
-                            f'Failed to set {slot_name} to {value}\n\t{e.__str__()}')
+                        self._warn(f'Failed to set {slot_name} to {value}: {e}')
 
     def _process_msg_expression(self, expression):
         """
@@ -334,64 +347,105 @@ class ServiceCallerWidget(QWidget):
             return value
 
         elif successful_eval:
-            qWarning(
-                'ServiceCaller._evaluate_expression(): '
-                'can not convert expression to slot type: %s -> %s' %
-                (type(value), slot_type))
+            self._warn(
+                f'Can not convert the expression {expression} to {slot_type.__name__}: '
+                'the field keeps its default value')
         else:
-            qWarning(
-                'ServiceCaller._evaluate_expression(): failed to evaluate expression: '
-                f'{expression}')
+            self._warn(
+                f'Failed to evaluate the expression {expression}: '
+                'the field keeps its default value')
 
         return None
 
+    def _warn(self, text):
+        """Print a warning, and show it in the response at the end of the call."""
+        qWarning(f'ServiceCaller: {text}')
+        self._messages.append(('WARNING', text))
+
+    def _show_messages(self):
+        for kind, text in self._messages:
+            item = QTreeWidgetItem()
+            item.setText(self._column_index['service'], kind)
+            item.setText(self._column_index['expression'], text)
+            self.response_tree_widget.addTopLevelItem(item)
+        self._messages = []
+        self._resize_response_columns()
+
+    def _resize_response_columns(self):
+        self.response_tree_widget.expandAll()
+        for i in range(self.response_tree_widget.columnCount()):
+            self.response_tree_widget.resizeColumnToContents(i)
+
     @Slot()
     def on_call_service_button_clicked(self):
+        self.response_tree_widget.clear()
+        self._messages = []
+
         current_services = dict(self._node.get_service_names_and_types())
         if self._service_info['service_name'] not in current_services:
-            qWarning(
+            self._messages.append((
+                'ERROR',
                 f"Service \"{self._service_info['service_name']}\" is no longer available. "
-                'Refresh the list of services')
+                'Refresh the list of services'))
+            qWarning(f'ServiceCaller: {self._messages[-1][1]}')
+            self._show_messages()
             return
-
-        self.response_tree_widget.clear()
 
         request = self._service_info['service_class'].Request()
         self.fill_message_slots(
             request, self._service_info['service_name'], self._service_info['expressions'],
             self._service_info['counter'])
-        cli = self._node.create_client(
-            self._service_info['service_class'],  self._service_info['service_name'])
 
-        try:
-            future = cli.call_async(request)
-            while rclpy.ok() and not future.done():
-                # the node is spun by the rqt executor; sleep to avoid pinning the CPU
-                time.sleep(0.01)
+        # Wait for the response without blocking the window.
+        # Another service may be chosen meanwhile: keep the type of this one
+        self._call_service_class_name = self._service_info['service_class_name']
+        self._client = self._node.create_client(
+            self._service_info['service_class'], self._service_info['service_name'])
+        self._future = self._client.call_async(request)
+        self._future.add_done_callback(lambda future: self._response_received.emit())
+        self.call_service_button.setEnabled(False)
+        self.call_service_button.setText(self.tr('Waiting...'))
+        self._call_timer.start(int(self._CALL_TIMEOUT_S * 1000))
 
-            if future.result() is not None:
-                response = future.result()
-                top_level_item = self._recursive_create_widget_items(
-                    None, '/', self._service_info['service_class_name'] + '.Response',
-                    response, is_editable=False)
-            else:
-                qWarning(
-                    f'ServiceCaller.on_call_service_button_clicked(): request:\n{request!r}')
-                qWarning(
-                    'ServiceCaller.on_call_service_button_clicked(): error calling service "%s".' %
-                    (self._service_info['service_name']))
-                top_level_item = QTreeWidgetItem()
-                top_level_item.setText(self._column_index['service'], 'ERROR')
-                top_level_item.setText(self._column_index['type'], 'rospy.ServiceException')
-                top_level_item.setText(self._column_index['expression'], '')
-        finally:
-            self._node.destroy_client(cli)
+    def _end_call(self):
+        self._call_timer.stop()
+        if self._client is not None:
+            if self._future is not None and not self._future.done():
+                self._client.remove_pending_request(self._future)
+            self._node.destroy_client(self._client)
+        self._client = None
+        self._future = None
+        self.call_service_button.setEnabled(True)
+        self.call_service_button.setText(self.tr('Call'))
 
-        self.response_tree_widget.addTopLevelItem(top_level_item)
-        # resize columns
-        self.response_tree_widget.expandAll()
-        for i in range(self.response_tree_widget.columnCount()):
-            self.response_tree_widget.resizeColumnToContents(i)
+    @Slot()
+    def _on_response_received(self):
+        if self._future is None or not self._future.done():
+            return
+        future = self._future
+        self._end_call()
+        if future.exception() is not None:
+            self._messages.append(('ERROR', f'The call failed: {future.exception()}'))
+            qWarning(f'ServiceCaller: {self._messages[-1][1]}')
+        else:
+            top_level_item = self._recursive_create_widget_items(
+                None, '/', self._call_service_class_name + '.Response',
+                future.result(), is_editable=False)
+            self.response_tree_widget.addTopLevelItem(top_level_item)
+        self._show_messages()
+
+    @Slot()
+    def _on_call_timeout(self):
+        self._end_call()
+        self._messages.append((
+            'ERROR',
+            f'No response after {self._CALL_TIMEOUT_S:g} seconds: '
+            'the server may not be spinning, or may have crashed'))
+        qWarning(f'ServiceCaller: {self._messages[-1][1]}')
+        self._show_messages()
+
+    def shutdown(self):
+        self._end_call()
 
     @Slot('QPoint')
     def on_request_tree_widget_customContextMenuRequested(self, pos):

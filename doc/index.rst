@@ -66,15 +66,19 @@ An expression is Python, evaluated at each ``Call``:
 
   The package of the message, here ``rcl_interfaces``, is imported when the expression starts with ``<package>.msg.``, or ``[<package>.msg.``.
 
-An expression that can't be evaluated, or converted to the type of the field, is skipped, with a warning in the terminal: the field keeps its default value.
+An expression that can't be evaluated, or converted to the type of the field, is skipped: the field keeps its default value.
+The response is followed by a ``WARNING`` row, like ``Failed to evaluate the expression foo(: the field keeps its default value``.
 
 4. Calling and reading the response
 -----------------------------------
 
-``Call`` sends the request, waits for the response, and shows it in ``Response``.
-The window doesn't respond while it waits (see :ref:`Known issues`).
+``Call`` sends the request, and shows the response in ``Response``.
+While it waits, the button shows ``Waiting...``, and the window can still be used.
+Without a response after 10 seconds, ``Response`` shows an ``ERROR`` row: the server may not be spinning, or may have crashed.
 
-If the service is gone, ``Call`` does nothing, and prints ``Service "/clear" is no longer available. Refresh the list of services`` in the terminal.
+If the service is gone, ``Response`` shows the ``ERROR`` row ``Service "/clear" is no longer available. Refresh the list of services``.
+
+The warnings and the errors are also printed in the terminal.
 
 Right click a row of ``Request`` or ``Response`` to expand or collapse all its children.
 
@@ -88,11 +92,8 @@ This layout, and the chosen service, are saved when ``rqt_service_caller`` close
 
 * At startup, the ``Service`` list is read before the other nodes are discovered: it only has the services of ``rqt_service_caller`` itself.
   Press the refresh button. For the same reason, the service chosen in the last session is not chosen again.
-* ``Call`` waits for the response without a timeout, and the window freezes while it waits.
-  If the server never answers, because it doesn't spin, or because it crashed while handling the request, the window stays frozen: stop ``rqt_service_caller``.
 * The refresh button chooses the first service of the list again, and the edited expressions are lost.
 * Strings are evaluated as Python: ``pi`` becomes ``"3.141592653589793"``. Quote them.
-* Warnings and errors, like a service that is gone or an expression that can't be evaluated, are only printed in the terminal.
 * The first column of ``Request`` is named ``Topic``: it is the name of the field.
   The ``Topic`` and ``Type`` cells can be edited too, but this has no effect.
 * Filling an array field, like ``sequence<string>``, works, but prints ``Malformed message_type: sequence<string>`` in the terminal.
