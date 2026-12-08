@@ -47,6 +47,9 @@ class ServiceCaller(Plugin):
                 self._widget.windowTitle() + f' ({context.serial_number()})')
         context.add_widget(self._widget)
 
+    def shutdown_plugin(self):
+        self._widget.shutdown()
+
     def save_settings(self, plugin_settings, instance_settings):
         self._widget.save_settings(plugin_settings, instance_settings)
 
