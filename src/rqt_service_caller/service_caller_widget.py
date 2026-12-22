@@ -28,10 +28,12 @@
 # ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 # POSSIBILITY OF SUCH DAMAGE.
 
+import ast
 import importlib
 import math
 import os
 import random
+import re
 import time
 
 from ament_index_python.resources import get_resource
@@ -39,7 +41,7 @@ from ament_index_python.resources import get_resource
 from python_qt_binding import loadUi
 from python_qt_binding.QtCore import Qt, qWarning, Slot
 from python_qt_binding.QtGui import QIcon
-from python_qt_binding.QtWidgets import QMenu, QTreeWidgetItem, QWidget
+from python_qt_binding.QtWidgets import QAbstractItemView, QMenu, QTreeWidgetItem, QWidget
 
 import rclpy
 
@@ -81,6 +83,15 @@ class ServiceCallerWidget(QWidget):
         self.on_refresh_services_button_clicked()
 
         self.request_tree_widget.itemChanged.connect(self.request_tree_widget_itemChanged)
+        # Only the expressions can be edited
+        self.request_tree_widget.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.request_tree_widget.itemDoubleClicked.connect(self._edit_expression)
+
+    @Slot('QTreeWidgetItem*', int)
+    def _edit_expression(self, item, column):
+        if (column == self._column_index['expression'] and
+                item.flags() & Qt.ItemFlag.ItemIsEditable):
+            self.request_tree_widget.editItem(item, column)
 
     def save_settings(self, plugin_settings, instance_settings):
         instance_settings.set_value('current_service_name', self._service_info['service_name'])
@@ -268,9 +279,8 @@ class ServiceCallerWidget(QWidget):
                 self._eval_locals['i'] = counter
                 slot_type_class = None
 
-                slot_type_no_array = slot_type.split('[', 1)[0]
-                is_array = slot_type.find('[') >= 0
-                if is_primitive_type(slot_type_no_array):
+                slot_type_no_array, is_array = _split_array_type(slot_type)
+                if is_primitive_type(slot_type_no_array) or slot_type_no_array == 'wstring':
                     slot_type_class = get_type_class(slot_type_no_array)
                 else:
                     slot_type_class = get_message_class(slot_type_no_array)
@@ -300,6 +310,15 @@ class ServiceCallerWidget(QWidget):
                     f"{tokens[0] + '.msg'}.")
 
     def _evaluate_expression(self, expression, slot_type=None, is_array=False):
+        if slot_type is str and not is_array:
+            # A string is its text, or a quoted Python string: it is not evaluated,
+            # so a text like pi stays pi
+            try:
+                value = ast.literal_eval(expression)
+            except (ValueError, SyntaxError):
+                return expression
+            return value if isinstance(value, str) else expression
+
         successful_eval = True
         successful_conversion = True
         self._process_msg_expression(expression)
@@ -422,3 +441,18 @@ class ServiceCallerWidget(QWidget):
                 for index in range(item.childCount()):
                     recursive_set_expanded(item.child(index))
             recursive_set_expanded(item)
+
+
+def _split_array_type(slot_type):
+    """
+    Split the type of a field into the type of its elements, and if it is an array.
+
+    Arrays are float64[3], sequence<float64> or sequence<float64, 3>.
+    Bounded strings, like string<=10, are strings.
+    """
+    match = re.fullmatch(r'sequence<(.+?)(?:,\s*\d+)?>', slot_type)
+    if match:
+        element_type, is_array = match.group(1), True
+    else:
+        element_type, is_array = slot_type.split('[', 1)[0], '[' in slot_type
+    return re.sub(r'<=\d+$', '', element_type), is_array
