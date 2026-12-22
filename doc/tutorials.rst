@@ -21,8 +21,8 @@ Open a new terminal for each command that keeps running, and source ROS 2 in eac
 
    $ ros2 run rqt_service_caller rqt_service_caller
 
-The ``Service`` list only has the services of ``rqt_service_caller`` itself, like ``/rqt_gui_py_node_<number>/describe_parameters``:
-press the refresh button, at the left of the list. The services of turtlesim appear, and ``/clear``, the first one, is chosen.
+After a moment, the ``Service`` list has the services of turtlesim too.
+The chosen service is still a service of ``rqt_service_caller`` itself, like ``/rqt_gui_py_node_<number>/describe_parameters``.
 
 2. Spawn a turtle
 -----------------

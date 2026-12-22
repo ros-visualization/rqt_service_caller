@@ -37,7 +37,7 @@ import time
 from ament_index_python.resources import get_resource
 
 from python_qt_binding import loadUi
-from python_qt_binding.QtCore import Qt, qWarning, Slot
+from python_qt_binding.QtCore import Qt, QTimer, qWarning, Slot
 from python_qt_binding.QtGui import QIcon
 from python_qt_binding.QtWidgets import QMenu, QTreeWidgetItem, QWidget
 
@@ -50,6 +50,11 @@ from rqt_py_common.topic_helpers import get_type_class, is_primitive_type
 
 class ServiceCallerWidget(QWidget):
     column_names = ['service', 'type', 'expression']
+
+    # At startup, the services are discovered after a while: refresh the list
+    # every period, this number of times
+    _STARTUP_REFRESH_PERIOD_MS = 500
+    _STARTUP_REFRESH_COUNT = 10
 
     def __init__(self, node):
         super().__init__()
@@ -78,9 +83,26 @@ class ServiceCallerWidget(QWidget):
             self._column_index[column_name] = len(self._column_index)
 
         self._service_info = None
+        # The service to choose as soon as it is discovered, like the one of the last session
+        self._service_to_select = None
         self.on_refresh_services_button_clicked()
 
+        self._startup_refreshes_left = self._STARTUP_REFRESH_COUNT
+        self._startup_timer = QTimer(self)
+        self._startup_timer.timeout.connect(self._startup_refresh)
+        self._startup_timer.start(self._STARTUP_REFRESH_PERIOD_MS)
+
         self.request_tree_widget.itemChanged.connect(self.request_tree_widget_itemChanged)
+
+    def _startup_refresh(self):
+        self._startup_refreshes_left -= 1
+        if self._startup_refreshes_left <= 0:
+            self._startup_timer.stop()
+            self._service_to_select = None
+        self.on_refresh_services_button_clicked()
+
+    def shutdown(self):
+        self._startup_timer.stop()
 
     def save_settings(self, plugin_settings, instance_settings):
         instance_settings.set_value('current_service_name', self._service_info['service_name'])
@@ -89,10 +111,8 @@ class ServiceCallerWidget(QWidget):
     def restore_settings(self, plugin_settings, instance_settings):
         current_service_name = instance_settings.value('current_service_name', None)
         if current_service_name:
-            current_service_index = self.service_combo_box.findData(
-                current_service_name, Qt.ItemDataRole.DisplayRole)
-            if current_service_index != -1:
-                self.service_combo_box.setCurrentIndex(current_service_index)
+            self._service_to_select = current_service_name
+            self._select_pending_service()
 
         if instance_settings.value('splitter_orientation', Qt.Orientation.Vertical) == \
                 Qt.Orientation.Vertical:
@@ -134,8 +154,28 @@ class ServiceCallerWidget(QWidget):
             else:
                 self._services[service_name] = service_types[0]
 
+        # Keep the chosen service, and its expressions, if it still exists
+        current_service_name = self.service_combo_box.currentText()
+        self.service_combo_box.blockSignals(True)
         self.service_combo_box.clear()
         self.service_combo_box.addItems(sorted(self._services.keys()))
+        current_index = self.service_combo_box.findText(current_service_name)
+        if current_service_name and current_index != -1:
+            self.service_combo_box.setCurrentIndex(current_index)
+            self.service_combo_box.blockSignals(False)
+        else:
+            self.service_combo_box.blockSignals(False)
+            self.on_service_combo_box_currentTextChanged(self.service_combo_box.currentText())
+
+        self._select_pending_service()
+
+    def _select_pending_service(self):
+        if self._service_to_select is None:
+            return
+        index = self.service_combo_box.findText(self._service_to_select)
+        if index != -1:
+            self._service_to_select = None
+            self.service_combo_box.setCurrentIndex(index)
 
     @Slot(str)
     def on_service_combo_box_currentTextChanged(self, service_name):
